@@ -1,8 +1,9 @@
 /* E2 World 2D: Euroville 2, the mega map.
-   tools/gen_euro3.py reads the reference picture (ref/euroville-ref.png) and builds the island out of real game parts:
+   tools/gen_euro4.py reads the reference picture (ref/euroville-ref.png) and builds the island out of real game parts:
    tile ground in map.json (water, sand, paths, grass, rock and snow), field decals (tulips, lavender, wheat, snow),
-   trees, and every building and monument cut out of the picture into euro-atlas-*.webp. Each one is a building
-   with a solid footprint at its base, so you bump into it and can walk behind it. The generator writes euro-fill.js;
+   trees and a decorative railway; every building and monument sits where the picture has it, redrawn as E2-style
+   pixel art (tools/euro_draw.py) into euro-landmarks-0.webp and euro-houses-0.webp. Each one is a building with a
+   solid footprint at its base, so you bump into it and can walk behind it. The generator writes euro-fill.js;
    this file reads it, adds the labels, flavour spots and landmark interiors, and keeps the ferry and the sky effects.
    The E2 island, its train (M.rail / STOPS) and the E2 Marina are not touched by any of this.
    Positions are absolute world pixels. */

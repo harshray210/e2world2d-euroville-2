@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Euroville 2 (v3): rebuild the island from Harsh's reference painting as real game objects.
   ground  -> map.json tiles (water, sand, paths, grass, forest floor, peaks) + field decals (tulips, lavender, wheat, snow)
-  objects -> every building / monument cut out of the painting (grabCut), pixel-cleaned, packed into euro-atlas-*.webp,
+  objects -> every building / monument cut out of the painting found in the painting, redrawn as pixel art and packed into euro-landmarks-0.webp and euro-houses-0.webp,
              placed as BUILDINGS with a solid footprint at the base (they y-sort, so you can walk behind them)
   trees   -> map.trees (the game's own pine / round trees) where the painting has trees; palms on the beaches
   data    -> euro-fill.js (objects, decals, props, labels, doors, boats, ferry, people)
@@ -10,7 +10,7 @@ The E2 island, its trees and M.rail are copied through untouched.  Run from the 
 import json, base64, math, random
 import numpy as np, cv2
 from scipy import ndimage
-from PIL import Image, ImageFilter
+from PIL import Image
 
 Image.MAX_IMAGE_PIXELS = None
 random.seed(5); np.random.seed(5)
@@ -140,58 +140,107 @@ def cut(bx, landmark):
     by0, by1, bx0, bx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     return crop[by0:by1, bx0:bx1], alpha[by0:by1, bx0:bx1], (cx0 + bx0, cy0 + by0)
 
-OUTL = np.array([42, 32, 54])
-def epx(ix):
-    """Scale2x (EPX): doubles a palette-index image and keeps diagonal edges smooth: classic pixel-art upscaling"""
-    p = np.pad(ix, 1, mode='edge'); P = ix; A_, B, C, D = p[:-2, 1:-1], p[1:-1, 2:], p[1:-1, :-2], p[2:, 1:-1]
-    o = np.repeat(np.repeat(P, 2, 0), 2, 1)
-    o[0::2, 0::2] = np.where((C == A_) & (C != D) & (A_ != B), A_, P)
-    o[0::2, 1::2] = np.where((A_ == B) & (A_ != C) & (B != D), B, P)
-    o[1::2, 0::2] = np.where((D == C) & (D != B) & (C != A_), C, P)
-    o[1::2, 1::2] = np.where((B == D) & (B != A_) & (D != C), D, P)
-    return o
-def pixelize(rgb, alpha, scale, colors):
-    """pixel-art clean-up: smooth the painting noise, reduce to a small palette, scale up 4x with Scale2x twice,
-    hard alpha and a 1 px dark outline"""
-    sm = cv2.bilateralFilter(rgb, 5, 40, 5) if scale == 4 else rgb
-    im = Image.fromarray(sm)
-    if scale == 4:                                 # landmarks: a little more detail, start from a 2x smooth upscale
-        im = im.resize((im.width * 2, im.height * 2), Image.LANCZOS).filter(ImageFilter.UnsharpMask(2, 90, 2))
-        alpha = np.repeat(np.repeat(alpha, 2, 0), 2, 1)
-    q = im.quantize(colors=colors, method=Image.MEDIANCUT, dither=Image.NONE)
-    pal = np.array(q.getpalette()[:colors * 3]).reshape(-1, 3)
-    ix = np.array(q).astype(np.int32)
-    ix = np.where(alpha, ix, colors)                # index 'colors' = transparent
-    ix = epx(ix) if scale == 4 else epx(epx(ix))
-    al = ix != colors
-    q = np.zeros(ix.shape + (3,), np.uint8); q[al] = pal[ix[al]]
-    edge = al & ~ndimage.binary_erosion(al, iterations=1)
-    q[edge] = (q[edge] * 0.35 + OUTL * 0.65).astype(np.uint8)
-    return np.dstack([q, (al * 255).astype(np.uint8)])
-
-sprites = []    # (id, label, rgba, painting x0, y0, scale, room)
+# ------------------------------------------------------------------ v4: every building redrawn as pixel art
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import euro_draw as D
+DRAW = {'euro-eiffel': D.eiffel, 'euro-colosseum': D.colosseum, 'euro-pantheon': D.pantheon, 'euro-sagrada': D.sagrada, 'euro-pisa': D.pisa,
+        'euro-observatory': D.observatory, 'euro-temple': lambda w, h: D.temple(w, h, 0), 'euro-temple-2': lambda w, h: D.temple(w, h, 2),
+        'euro-temple-3': lambda w, h: D.temple(w, h, 1), 'euro-castle-w': lambda w, h: D.castle(w, h, '#cfc4b0', '#3e5a70'),
+        'euro-castle-bf': lambda w, h: D.castle(w, h, '#d8ccb4', '#4a6a5a'), 'euro-gate': D.gate, 'euro-mill-1': D.windmill, 'euro-mill-2': D.windmill,
+        'euro-station': D.station, 'euro-lighthouse': D.lighthouse, 'euro-tunnel-1': D.tunnel}
+WALLS = {'haussmann': [(232, 220, 196), (226, 212, 184), (238, 228, 208)], 'italian': [(236, 200, 150), (240, 214, 170), (226, 176, 128), (238, 190, 140), (244, 222, 186)],
+         'villa': [(240, 214, 170), (246, 226, 190)], 'palazzo': [(226, 160, 120), (232, 188, 132), (210, 120, 100), (236, 206, 160), (200, 140, 110)],
+         'chalet': [(150, 96, 56), (140, 88, 50), (162, 106, 64)], 'greek': [(246, 246, 242)], 'chapel': [(246, 246, 242)],
+         'townhouse': [(214, 190, 160), (196, 170, 150), (226, 214, 190), (186, 150, 130), (210, 200, 176)], 'mansion': [(232, 224, 206)],
+         'dutch': [(170, 80, 60), (160, 72, 56), (180, 92, 66)], 'timber': [(240, 232, 212), (236, 224, 200)], 'market': [(226, 200, 150)]}
+def region(cx, cy):
+    if cx > 1380 and cy < 340: return 'greece'
+    if 370 < cx < 1110 and cy < 200: return 'alps'
+    if 1290 < cx < 1590 and 430 < cy < 650: return 'venice'
+    if cx < 430 and 500 < cy < 800: return 'paris'
+    if cx < 470 and cy < 330: return 'dutch'
+    if 430 < cx < 1010 and 380 < cy < 560: return 'lake'
+    if (cx < 430 and 330 <= cy <= 500) or (450 < cx < 1110 and 190 < cy < 380): return 'timber'
+    return 'south'
+def roof_colour(sub):
+    """the painted roof colour: the most common saturated (or slate) colour in the top half of the cut-out"""
+    q = (sub // 24) * 24 + 12
+    keys, cnt = np.unique(q.reshape(-1, 3), axis=0, return_counts=True)
+    best = keys[np.argmax(cnt)]
+    return tuple(int(v) for v in best)
+sprites = []    # (id, label, rgba, painting x0, y0, kind, room, painting w, h)
 for bid, label, bx, room in LANDMARKS:
     r = cut(bx, True)
     if r is None: continue
     rgb, al, (px0, py0) = r
-    sprites.append((bid, label, pixelize(rgb, al, 4, 48), px0, py0, 4, room))
+    ph, pw = al.shape
+    w, h = round(pw * K), round(ph * K)
+    if bid == 'euro-station':                   # the station building only: the painted tracks stay ground
+        h = round(h * .78)
+    sprites.append((bid, label, DRAW[bid](w, h), px0, py0, 'landmark', room, pw, ph))
+houses = []
 for bid, label, bx, room in objs:
     r = cut(bx, False)
     if r is None: continue
     rgb, al, (px0, py0) = r
     if al.sum() < 25: continue
-    # skip blobs that are really snowfields, woods or rocks rather than a building
     sub = A[py0:py0 + al.shape[0], px0:px0 + al.shape[1]][al]
     smn, smx = sub.min(1), sub.max(1)
     snowy = ((smn > 195) & (smx - smn < 30)).mean(); greenish = ((sub[:, 1] >= sub[:, 0] - 8) & (sub[:, 1] > sub[:, 2] + 30)).mean()
     warm = ((sub[:, 0] > sub[:, 1] + 12) & (sub[:, 1] >= sub[:, 2] - 5)).mean()
-    if 370 < px0 < 1110 and py0 < 200 and warm < 0.3: continue      # Alps: only the wooden chalets, not snowy woods or rocks
+    if 370 < px0 < 1110 and py0 < 200 and warm < 0.3: continue
     if greenish > 0.3 or (snowy > 0.35 and px0 < 1280) or (al.size > 900 and al.mean() > 0.8 and greenish > 0.18): continue
-    sprites.append((bid, label, pixelize(cv2.bilateralFilter(rgb, 5, 35, 5), al, 2, 12), px0, py0, 3, room))
-print('sprites', len(sprites))
+    ph, pw = al.shape
+    top = A[py0:py0 + max(1, ph // 2), px0:px0 + pw][al[:max(1, ph // 2)]]
+    sat = (top.max(1) - top.min(1)) / (top.max(1) + 1)
+    roofpx = top[(sat > .35) & (top[:, 0] > top[:, 2] + 30)]
+    greyroof = (sat < .22).mean() > .5
+    blue = ((sub[:, 2] > sub[:, 0] + 50) & (sub[:, 2] > 120)).mean()
+    cx, cy = px0 + pw / 2, py0 + ph / 2
+    reg = region(cx, cy)
+    if reg == 'greece': kind = 'chapel' if blue > .08 else 'greek'
+    elif reg == 'alps': kind = 'chalet'
+    elif reg == 'venice': kind = 'palazzo'
+    elif reg == 'paris': kind = 'haussmann' if greyroof or len(roofpx) < 10 else 'italian'
+    elif reg == 'dutch': kind = 'dutch'
+    elif reg == 'lake': kind = 'townhouse' if greyroof or len(roofpx) < 10 else 'italian'
+    elif reg == 'timber': kind = 'timber'
+    else: kind = 'townhouse' if greyroof and len(roofpx) < 10 else ('villa' if pw * ph > 900 else 'italian')
+    if kind in ('greek', 'chapel'): rc = (238, 236, 228)
+    elif kind in ('haussmann', 'townhouse') or len(roofpx) < 10: rc = roof_colour(top) if greyroof else (96, 108, 128)
+    else: rc = roof_colour(roofpx)
+    if kind in ('haussmann', 'townhouse', 'mansion') and max(rc) - min(rc) > 60: rc = (96, 108, 128)
+    houses.append(dict(bid=bid, px0=px0, py0=py0, pw=pw, ph=ph, kind=kind, roof=rc, area=pw * ph, reg=reg))
+# one market hall (the biggest southern building), one lake-town mansion (the biggest lake-town house)
+for reg, kind in (('south', 'market'), ('lake', 'mansion')):
+    c = [hh for hh in houses if hh['reg'] == reg]
+    if c: max(c, key=lambda q: q['area'])['kind'] = kind
+TYPECOUNT = {}
+for k, hh in enumerate(houses):
+    W0, H0 = max(34, round(hh['pw'] * K)), max(34, round(hh['ph'] * K))
+    # big blobs are really several houses side by side (and one behind the other): split into a grid of houses
+    nr = max(1, round(H0 / 105)) if hh['kind'] not in ('market', 'mansion') else 1
+    units = []
+    for r_ in range(nr):
+        rh = round(H0 / nr)
+        nc = 1 if hh['kind'] in ('market', 'mansion') else max(1, round(W0 / max(60, rh * 1.15)))
+        cuts = [round(W0 * i / nc) for i in range(nc + 1)]
+        for i in range(nc): units.append((cuts[i], cuts[i + 1] - cuts[i], r_ * rh, rh))
+    for j, (ux, uw, uy, uh0) in enumerate(units):
+        seed = k * 31 + j
+        rnd = random.Random(seed)
+        uw = max(34, uw - (rnd.choice([0, 2, 4]) if len(units) > 1 else 0))
+        uh = max(34, uh0 - (rnd.choice([0, 0, 4, 8]) if len(units) > 1 else 0))
+        wall = rnd.choice(WALLS[hh['kind']])
+        roof = tuple(int(max(0, min(255, v + rnd.randint(-10, 10)))) for v in hh['roof'])
+        img = D.house(hh['kind'], uw, uh, roof, wall, seed)
+        TYPECOUNT[hh['kind']] = TYPECOUNT.get(hh['kind'], 0) + 1
+        sprites.append(('%s%s' % (hh['bid'], '' if len(units) == 1 else '-%d' % j), None, img, hh['px0'] + ux / K, hh['py0'] + (uy + uh0 - hh['ph'] * K) / K, hh['kind'], None, uw / K, hh['ph']))
+print('sprites', len(sprites), 'house types', TYPECOUNT)
 
-# ------------------------------------------------------------------ 3. atlases (shelf packing)
-def pack(items, width=2048, name='euro-atlas'):
+# ------------------------------------------------------------------ 3. sprite sheets (shelf packing)
+def pack(items, width=2048, name='euro-sheet'):
     items = sorted(items, key=lambda s: -s[2].shape[0])
     sheets, placed = [], {}
     x = y = rowh = 0; sheet = []
@@ -210,17 +259,14 @@ def pack(items, width=2048, name='euro-atlas'):
         Image.fromarray(canvas, 'RGBA').save(fn, lossless=True, quality=100, method=6)
         files.append(fn)
     return placed, files
-lm_items = [s for s in sprites if s[5] == 4]
-hs_items = [s for s in sprites if s[5] == 3]
-placed, files = pack(lm_items, name='euro-atlas-landmarks')
-p2, f2 = pack(hs_items, name='euro-atlas-houses')
+placed, files = pack([s for s in sprites if s[5] == 'landmark'], name='euro-landmarks')
+p2, f2 = pack([s for s in sprites if s[5] != 'landmark'], name='euro-houses')
 placed.update(p2); files += f2
 
 # ------------------------------------------------------------------ 4. ground tiles
 covered = np.zeros((RH, RW), bool)
 for s in sprites:
-    h, w = s[2].shape[0] // 4, s[2].shape[1] // 4
-    covered[s[4]:s[4] + h, s[3]:s[3] + w] |= True
+    covered[int(s[4]):int(s[4] + s[8]), int(s[3]):int(s[3] + s[7]) + 1] |= True
 cls = np.full((RH, RW), 1, np.uint8)                # 1 grass
 cls[tree] = 2; cls[slate] = 3; cls[pathc] = 3; cls[plazac] = 3; cls[sand] = 4; cls[lav] = 5; cls[wheat] = 6; cls[tulip] = 7
 cls[alps_ground] = 8; cls[peaks] = 9; cls[lake] = 10; cls[sea] = 11
@@ -289,6 +335,35 @@ for c, name in ((5, 'lavender'), (6, 'wheat'), (7, 'tulips'), (8, 'snow')):
         if name == 'tulips': d.append(1 + (tx // 3 + ty) % 3)
         DEC.append(d)
 
+# ------------------------------------------------------------------ 4b. the painted railway, traced by hand (decoration only;
+# Euroville has no train of its own, and the E2 train's M.rail / STOPS are not touched)
+RAIL = [[(140, 122), (95, 132), (70, 160), (57, 220), (55, 300), (58, 360), (75, 392)],
+        [(140, 122), (420, 124), (445, 140), (470, 178), (520, 190), (700, 190), (812, 182), (900, 180), (1000, 196)],
+        [(820, 84), (820, 185)],
+        [(372, 500), (375, 400), (392, 320), (430, 285), (500, 262), (560, 252)],
+        [(350, 441), (330, 490), (360, 550), (400, 590), (425, 640), (428, 720), (432, 771)],
+        [(432, 771), (500, 771), (600, 752), (700, 722), (800, 692), (845, 640), (912, 581), (1062, 546), (1212, 541), (1282, 581), (1312, 641), (1312, 721), (1285, 741)],
+        [(432, 771), (600, 811), (812, 826), (962, 821), (1112, 791), (1192, 741), (1285, 741)],
+        [(1000, 541), (1000, 500), (988, 440), (988, 330), (1000, 270), (1050, 255), (1200, 250), (1290, 262), (1302, 300), (1302, 440), (1290, 500), (1290, 541)]]
+track = {}
+def ptile(ix, iy): return int((ix + PAD) * K) // T, int(iy * K) // T
+for line in RAIL:
+    for (ax, ay), (bx2, by2) in zip(line, line[1:]):
+        (tx0, ty0), (tx1, ty1) = ptile(ax, ay), ptile(bx2, by2)
+        n = max(abs(tx1 - tx0), abs(ty1 - ty0), 1)
+        horiz = abs(tx1 - tx0) >= abs(ty1 - ty0)
+        prev = None
+        for i in range(n + 1):
+            tx = round(tx0 + (tx1 - tx0) * i / n); ty = round(ty0 + (ty1 - ty0) * i / n)
+            if prev and prev[0] != tx and prev[1] != ty:          # keep the line 4-connected
+                track.setdefault((tx, prev[1]), 1 if horiz else 2)
+            track.setdefault((tx, ty), 1 if horiz else 2); prev = (tx, ty)
+for (tx, ty), k in track.items():
+    if 0 <= tx < TW and 0 <= ty < TH and tiles_new[ty, tx] in (GRASS, PATH, SAND, SNOW):
+        tiles_new[ty, tx] = PATH if tiles_new[ty, tx] != SNOW else tiles_new[ty, tx]
+        h = (tx - 1, ty) in track or (tx + 1, ty) in track; v = (tx, ty - 1) in track or (tx, ty + 1) in track
+        DEC.append(['track', (TX0 + tx) * T, (TY0 + ty) * T, T, T, 3 if h and v else (1 if h else 2)])
+
 # ------------------------------------------------------------------ 5. trees and palms
 TREES = []
 fr = ndimage.uniform_filter(tree.astype(float), 5)
@@ -308,16 +383,17 @@ tiles[TY0:TY0 + TH, TX0:TX0 + TW] = tiles_new
 band[TY0:TY0 + TH, TX0:TX0 + TW] = band_new
 trees = [t for t in src['trees'] if not (X0 <= t[0] < X0 + TW * T and Y0 <= t[1] < Y0 + TH * T)]
 for t in TREES:
-    if tiles[t[1] >> 4, t[0] >> 4] in (GRASS, PATH, SAND): trees.append(t)
+    if tiles[t[1] >> 4, t[0] >> 4] in (GRASS, PATH, SAND) and ((t[0] >> 4) - TX0, (t[1] >> 4) - TY0) not in track: trees.append(t)
 
 # ------------------------------------------------------------------ 6. objects -> BUILDINGS data
 BLD = []
-for bid, label, rgba, px0, py0, sc, room in sprites:
+for bid, label, rgba, px0, py0, kind, room, pw, ph in sprites:
     fn, ax, ay, aw, ah = placed[bid]
-    x, y = wxy(px0, py0)
-    w, h = round(aw / 4 * K), round(ah / 4 * K)
-    fh = max(10, int(h * (0.22 if sc == 4 else 0.3)))
-    solid = [round(w * 0.14), h - fh, round(w * 0.72), fh - 2]
+    x0, y0 = wxy(px0, py0)
+    w, h = aw, ah                                   # sheet pixels are world pixels
+    x = x0 + (pw * K - w) / 2; y = y0 + ph * K - h  # stand on the bottom of the building's spot in the picture
+    fh = max(10, int(h * (0.22 if kind == 'landmark' else 0.36)))
+    solid = [round(w * 0.1), h - fh, round(w * 0.8), fh - 2]
     BLD.append([bid, fn, ax, ay, aw, ah, round(x), round(y), w, h, solid, room or 0])
 
 def walk_tile(tx, ty): return tiles[ty, tx] in (GRASS, SAND, PATH)

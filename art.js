@@ -131,6 +131,11 @@ window.E2Art = (() => {
           P(x, y - 2, 1, 3, '#e0d070'); P(x, y - 3, 1, 1, '#f4e89a');
         }
       }
+    } else if (d.t === 'track') { // decorative railway (Euroville 2): ballast, sleepers, two rails; k 1 = east-west, 2 = north-south, 3 = corner
+      P(d.x, d.y, d.w, d.h, '#a89c86');
+      for (let y = d.y; y < d.y + d.h; y += 2) for (let x = d.x + (y & 2); x < d.x + d.w; x += 4) if (hash(x, y) < .4) P(x, y, 1, 1, '#8c806c');
+      if (d.k !== 2) { for (let x = d.x + 1; x < d.x + d.w; x += 4) P(x, d.y + 3, 2, 10, '#6e4a30'); P(d.x, d.y + 5, d.w, 1, '#c8ccd4'); P(d.x, d.y + 6, d.w, 1, '#5a5e6a'); P(d.x, d.y + 10, d.w, 1, '#c8ccd4'); P(d.x, d.y + 11, d.w, 1, '#5a5e6a'); }
+      if (d.k !== 1) { for (let y = d.y + 1; y < d.y + d.h; y += 4) P(d.x + 3, y, 10, 2, '#6e4a30'); P(d.x + 5, d.y, 1, d.h, '#c8ccd4'); P(d.x + 6, d.y, 1, d.h, '#5a5e6a'); P(d.x + 10, d.y, 1, d.h, '#c8ccd4'); P(d.x + 11, d.y, 1, d.h, '#5a5e6a'); }
     } else if (d.t === 'snow') { // snowy ground (Euroville 2 Alps): white with soft blue speckles
       P(d.x, d.y, d.w, d.h, '#f2f6fb');
       for (let y = d.y; y < d.y + d.h; y += 3) for (let x = d.x + ((y * 5) % 7); x < d.x + d.w; x += 7) { const r = hash(x, y); if (r < .35) P(x, y, 2, 1, '#dce6f2'); else if (r > .93) P(x, y, 1, 1, '#ffffff'); }
