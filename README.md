@@ -1,4 +1,6 @@
-# E2 World 2D — Euroville build (V0.48 candidate)
+# E2 World 2D — Euroville 2 (mega map test)
+
+This repo is a copy of the Euroville beta where the old Euroville island has been replaced by the new mega map (one big island: Alps, tulip polder, flower town, west harbour, great lake town, Venice, Greece, Paris, Rome, Barcelona, Pisa, lighthouse isle). The E2 island, its train, the E2 Marina, fishing and missions are unchanged. See `tools/gen_euro2.py` (layout generator), `euro-fill.js` (generated placement data) and `euro-sprites.js` (code-drawn sprites). No deploy yet.
 
 A top-down pixel world you can run by opening `index.html`, or by pointing any static host at this folder.
 

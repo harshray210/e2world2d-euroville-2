@@ -1,35 +1,25 @@
-/* E2 World 2D: Euroville — a new island southeast of E2, reached by flying or the east-cape ferry.
-   Positions are absolute world pixels in the expanded map (no OX shift).
-   Landmark sprites are painted webp buildings in the Main Street / Chateau style. */
+/* E2 World 2D: Euroville 2, the mega map.
+   Everything on the island is laid out by tools/gen_euro2.py: it rewrites map.json (ground, lakes, canals, paths, trees)
+   and euro-fill.js (every building, field, prop, boat, townsperson and animal as data). This file reads that data,
+   adds the flavour spots, labels and landmark interiors, and keeps the ferry, the decorative express line and the sky effects.
+   The E2 island, its train (M.rail / STOPS) and the E2 Marina are not touched by any of this.
+   Positions are absolute world pixels. Code-drawn sprites live in euro-sprites.js. */
 window.E2Euro = (() => {
   const T = 16;
   const TX0 = 360, TY0 = 208, TW = 448, TH = 224;
   const X0 = TX0 * T, Y0 = TY0 * T;
-  /* image pixels per world pixel (same ratio as the Chateau / Lighthouse). */
-  const S = 2.25;
-
-  const Z = {
-    station: [6980, 4240], dutch: [7194, 4116], london: [6620, 4618],
-    castle_w: [7910, 4547], paris: [6907, 5407], provence: [7910, 5550],
-    barcelona: [7337, 6195], alps: [9201, 3758], alpine_village: [8340, 3973],
-    pine_forest: [8627, 3830], tunnel: [9631, 3901], tunnel2: [11480, 3860],
-    black_forest: [9057, 4403], geneva: [8627, 4833], castle_e: [10204, 4332],
-    rome: [9344, 5837], beaches: [9344, 6554], tuscany: [10778, 5407],
-    pisa: [10921, 5192], venice: [11924, 5263], berlin: [11064, 4475],
-    observatory: [11540, 4020], greek: [12211, 4045], lighthouse: [12426, 6339]
-  };
-  const LOOP = ['station', 'dutch', 'alpine_village', 'tunnel', 'observatory', 'berlin',
-    'venice', 'pisa', 'tuscany', 'rome', 'barcelona', 'provence', 'paris', 'london', 'station'];
+  const F = window.E2EuroFill || { bld: [], decals: [], props: [], vehicles: [], shops: {}, folk: [], critters: [], Z: {}, loop: [], ferry: {}, ferryPath: [] };
+  const Z = F.Z;
+  const LOOP = F.loop;
 
   const GATE = [4624, 1910];
   const FLIGHT = [GATE, Z.station];
 
-  /* E2 SE cape pier (east of Lookout, north of the lighthouse / GATE / delivery path)
-     and the matching London-harbour terminal on Euroville's west shore. */
+  /* E2 SE cape pier (east of Lookout) and the matching Euroville west-harbour terminal. */
   const FERRY_E2 = { pier: [4832, 1688, 200, 34], walk: [4826, 1683, 212, 44], sign: [4854, 1666], stand: [4888, 1706], moor: [5060, 1705], dir: 2 };
-  const FERRY_EURO = { pier: [6360, 4716, 248, 36], walk: [6354, 4711, 260, 46], sign: [6578, 4694], stand: [6572, 4734], moor: [6380, 4734], dir: 1 };
-  /* Water-only crossing (hull clearance checked against map tiles). */
-  const FERRY_PATH = [[5060, 1705], [5480, 1900], [5850, 2700], [6080, 3600], [6220, 4400], [6260, 4700], [6380, 4734]];
+  const FERRY_EURO = Object.assign({ dir: 1 }, F.ferry);
+  /* Water-only crossing (checked against the map tiles by the generator). */
+  const FERRY_PATH = F.ferryPath;
   const FERRY_DUR = 6;
   let ferryCar = null, ferryRide = null;
 
@@ -42,423 +32,116 @@ window.E2Euro = (() => {
     const D = W.DECALS, P = W.PROPS, Pl = W.PLACES, V = W.VEHICLES;
     W.SPOTS = W.SPOTS || [];
     const Sp = W.SPOTS;
-
     const dec = (t, x, y, w, h, extra) => { D.push(Object.assign({ t, x, y, w, h }, extra || {})); };
     const prop = (name, x, y, sw, sh, fr) => { const a = [name, x, y, sw || 0, sh || 0]; if (fr != null) a.push(fr); P.push(a); };
     const place = (id, name, x, y, r) => Pl.push([id, name, x, y, r || 90]);
     const spot = (x, y, r, label, what, lines) => Sp.push({ x, y, r, label, what, name: 'me', lines, li: 0, room: null });
+    const Zp = n => Z[n] || Z.station;
 
-    /* footX/footY = ground point at the middle of the facade. */
-    const bld = (id, file, footX, footY, iw, ih, sol) => {
-      const w = Math.round(iw / S), h = Math.round(ih / S);
-      const x = Math.round(footX - w / 2), y = Math.round(footY - h);
-      const solids = sol || [[Math.round(w * 0.18), h - 22, Math.round(w * 0.64), 20]];
-      W.BUILDINGS.push({ id, x, y, w, h, img: file.indexOf('?') >= 0 ? file : file + '?v=1', door: null, solids });
-      return { x, y, w, h, footX, footY };
-    };
-    const baseSol = (iw, ih, frac, bh) => {
-      const w = Math.round(iw / S), h = Math.round(ih / S);
-      const bw = Math.round(w * (frac || 0.55));
-      return [[Math.round((w - bw) / 2), h - (bh || 20), bw, bh || 20]];
-    };
+    /* ---- ground: fields, plazas, docks, bridges ---- */
+    for (const d of F.decals) dec(d[0], d[1], d[2], d[3], d[4], d[5] ? { k: d[5] } : undefined);
+    for (const p of F.props) prop(p[0], p[1], p[2], p[3], p[4], p.length > 5 ? p[5] : undefined);
 
-    /* ---- fields, plazas, docks (under the new larger footprints) ---- */
-    dec('tulips', 7000, 3960, 360, 240, { k: 1 });
-    dec('tulips', 7240, 4040, 240, 180, { k: 3 });
-    dec('lavender', 7680, 5380, 360, 200);
-    dec('lavender', 7900, 5600, 280, 200);
-    dec('vineyard', 10520, 5200, 380, 260);
-    dec('vineyard', 10720, 5460, 280, 200);
-    dec('vineyard', 10880, 4300, 260, 180);
-    dec('plaza', 6860, 4160, 260, 120);             /* station plaza */
-    dec('cobble', 6860, 4260, 260, 40);
-    dec('plaza', 6780, 5260, 280, 180);             /* Paris square */
-    dec('plaza', 6480, 4480, 280, 160);             /* London square */
-    dec('plaza', 9100, 5660, 360, 200);             /* Rome square */
-    dec('plaza', 11740, 5140, 320, 140);            /* Venice campo */
-    dec('plaza', 10840, 4320, 280, 140);            /* Berlin */
-    dec('plaza', 8160, 3880, 280, 140);             /* Alpine village */
-    dec('plaza', 11480, 3840, 220, 120);            /* Observatory terrace */
-    dec('plaza', 12040, 3920, 260, 140);            /* Greek plaza */
-    dec('plaza', 7200, 6040, 240, 160);             /* Barcelona */
-    dec('plaza', 10740, 5060, 200, 140);            /* Pisa */
-    dec('dock', 11780, 5320, 120, 20);
-    dec('dock', 9180, 6620, 110, 20);
-    dec('dock', FERRY_EURO.pier[0], FERRY_EURO.pier[1], FERRY_EURO.pier[2], FERRY_EURO.pier[3]); /* Euroville ferry terminal, London harbour */
-    dec('dock', FERRY_E2.pier[0], FERRY_E2.pier[1], FERRY_E2.pier[2], FERRY_E2.pier[3]); /* E2 ferry dock, east cape */
-
-    dec('tulips', 7080, 3880, 200, 140, { k: 2 });
-    dec('lavender', 8100, 5480, 240, 160);
-    dec('lavender', 7700, 5720, 200, 140);
-    dec('vineyard', 10440, 5320, 220, 160);
-    dec('vineyard', 11040, 5480, 200, 150);
-    dec('wheat', 8000, 5000, 300, 180);
-    dec('wheat', 8600, 5600, 260, 160);
-    dec('wheat', 10040, 6000, 280, 180);
-    dec('farmland', 7800, 4700, 240, 160);
-    dec('farmland', 9800, 5000, 260, 160);
-    dec('farmland', 8800, 6200, 220, 140);
-    dec('cobble', 6780, 5440, 200, 36);
-    dec('cobble', 6480, 4640, 180, 32);
-    dec('cobble', 9100, 5860, 220, 36);
-    dec('cobble', 11740, 5280, 200, 28);
-    dec('cobble', 10840, 4460, 180, 28);
-    dec('plaza', 7880, 4480, 160, 120);
-    dec('plaza', 10120, 4260, 160, 120);
-    dec('dock', 9280, 6680, 120, 18);
-
-    /* ---- landmark buildings (image sizes from the keyed sprites) ---- */
-    const [sx, sy] = Z.station;
-    bld('euro-station', 'euro-station.webp', sx, sy, 520, 271, [[20, 90, 200, 28]]);
-
-    const [dx, dy] = Z.dutch;
-    bld('euro-mill-1', 'euro-windmill.webp', dx - 90, dy - 8, 323, 520, baseSol(323, 520, 0.4, 18));
-    bld('euro-mill-2', 'euro-windmill.webp', dx + 50, dy - 24, 323, 520, baseSol(323, 520, 0.4, 18));
-    bld('euro-mill-3', 'euro-windmill.webp', dx - 10, dy + 50, 323, 520, baseSol(323, 520, 0.4, 18));
-    bld('euro-mill-4', 'euro-windmill.webp', dx + 120, dy + 20, 323, 520, baseSol(323, 520, 0.4, 18));
-
-    const [lx, ly] = Z.london;
-    bld('euro-bigben', 'euro-bigben.webp', lx - 30, ly, 242, 520, baseSol(242, 520, 0.7, 22));
-    bld('euro-bridge', 'euro-towerbridge.webp', lx + 40, ly + 70, 520, 262, [
-      [16, 80, 50, 28], [160, 80, 50, 28]
-    ]);
-
-    const [cw, cwy] = Z.castle_w;
-    bld('euro-castle-w', 'euro-castle-west.webp', cw, cwy, 520, 373, [[30, 130, 190, 32]]);
-
-    const [px, py] = Z.paris;
-    bld('euro-eiffel', 'euro-eiffel.webp', px, py, 248, 520, baseSol(248, 520, 0.7, 18));
-
-    const [prv, prvy] = Z.provence;
-    bld('euro-provence-villa', 'euro-villa.webp', prv, prvy, 520, 383, [[24, 110, 170, 26]]);
-
-    const [bx, by] = Z.barcelona;
-    bld('euro-sagrada', 'euro-sagrada.webp', bx, by, 341, 520, baseSol(341, 520, 0.7, 24));
-    bld('euro-pier-bcn', 'euro-pier.webp', bx - 160, by + 80, 520, 227, [[10, 60, 200, 18]]);
-
-    const [av, avy] = Z.alpine_village;
-    bld('euro-chalet-1', 'euro-chalet.webp', av - 90, avy - 10, 520, 378, [[20, 80, 120, 20]]);
-    bld('euro-chalet-2', 'euro-chalet.webp', av + 80, avy - 20, 520, 378, [[20, 80, 120, 20]]);
-    bld('euro-chalet-3', 'euro-chalet.webp', av - 40, avy + 70, 520, 378, [[20, 80, 120, 20]]);
-    bld('euro-chalet-4', 'euro-chalet.webp', av + 110, avy + 60, 520, 378, [[20, 80, 120, 20]]);
-    bld('euro-chalet-5', 'euro-chalet.webp', av - 130, avy + 50, 520, 378, [[20, 80, 120, 20]]);
-
-    const [tn, tny] = Z.tunnel;
-    bld('euro-tunnel-1', 'euro-tunnel.webp', tn, tny, 520, 327, [[20, 80, 180, 28]]);
-    const [tn2, tny2] = Z.tunnel2;
-    bld('euro-tunnel-2', 'euro-tunnel.webp', tn2 - 80, tny2 + 40, 520, 327, [[20, 80, 180, 28]]);
-
-    const [bf, bfy] = Z.black_forest;
-    bld('euro-castle-bf', 'euro-castle-swan.webp', bf, bfy, 520, 380, [[30, 130, 190, 32]]);
-
-    const [ce, cey] = Z.castle_e;
-    bld('euro-castle-e', 'euro-castle-west.webp', ce, cey, 520, 373, [[30, 130, 190, 32]]);
-
-    const [rx, ry] = Z.rome;
-    bld('euro-colosseum', 'euro-colosseum.webp', rx - 40, ry, 520, 394, [[30, 120, 180, 40]]);
-    bld('euro-pantheon', 'euro-pantheon.webp', rx + 180, ry + 10, 520, 465, [[30, 130, 160, 30]]);
-
-    const [tx, ty] = Z.tuscany;
-    bld('euro-villa-1', 'euro-villa.webp', tx, ty, 520, 383, [[24, 110, 170, 26]]);
-    const [ps, psy] = Z.pisa;
-    bld('euro-pisa', 'euro-pisa.webp', ps, psy, 195, 520, baseSol(195, 520, 0.55, 20));
-
-    const [vx, vy] = Z.venice;
-    bld('euro-campanile', 'euro-campanile.webp', vx - 80, vy - 20, 247, 520, baseSol(247, 520, 0.55, 22));
-    bld('euro-venice', 'euro-venice.webp', vx + 80, vy + 30, 520, 225, [[20, 70, 200, 24]]);
-
-    const [bl, bly] = Z.berlin;
-    bld('euro-brandenburg', 'euro-brandenburg.webp', bl, bly, 520, 411, [
-      [8, 140, 50, 28], [170, 140, 50, 28]
-    ]);
-
-    const [ob, oby] = Z.observatory;
-    bld('euro-observatory', 'euro-observatory.webp', ob, oby, 359, 520, baseSol(359, 520, 0.6, 24));
-
-    const [gk, gky] = Z.greek;
-    bld('euro-temple', 'euro-greek.webp', gk, gky, 520, 375, [[20, 100, 180, 28]]);
-    bld('euro-white-1', 'euro-whitehouse.webp', gk - 140, gky + 40, 406, 520, baseSol(406, 520, 0.7, 18));
-    bld('euro-white-2', 'euro-whitehouse.webp', gk + 150, gky + 30, 406, 520, baseSol(406, 520, 0.7, 18));
-    bld('euro-white-3', 'euro-whitehouse.webp', gk - 80, gky + 90, 406, 520, baseSol(406, 520, 0.7, 18));
-    bld('euro-white-4', 'euro-whitehouse.webp', gk + 90, gky + 100, 406, 520, baseSol(406, 520, 0.7, 18));
-    bld('euro-white-5', 'euro-whitehouse.webp', gk + 200, gky + 80, 406, 520, baseSol(406, 520, 0.7, 18));
-
-    const [lh, lhy] = Z.lighthouse;
-    bld('euro-lighthouse', 'euro-lighthouse.webp', lh, lhy, 211, 520, baseSol(211, 520, 0.55, 22));
-
-    const [bh, bhy] = Z.beaches;
-    bld('euro-pier-beach', 'euro-pier.webp', bh - 40, bhy + 40, 520, 227, [[10, 60, 200, 18]]);
-
-    /* viaducts along the express (decorative, not M.rail) */
-    bld('euro-viaduct-1', 'euro-viaduct.webp', 8800, 4000, 520, 183, [[16, 50, 28, 30], [80, 50, 28, 30], [150, 50, 28, 30], [210, 50, 28, 30]]);
-    bld('euro-viaduct-2', 'euro-viaduct.webp', 9000, 5200, 520, 183, [[16, 50, 28, 30], [80, 50, 28, 30], [150, 50, 28, 30], [210, 50, 28, 30]]);
-    bld('euro-viaduct-3', 'euro-viaduct.webp', 8500, 5900, 520, 183, [[16, 50, 28, 30], [80, 50, 28, 30], [150, 50, 28, 30], [210, 50, 28, 30]]);
-
-    /* shore sailboats are boardable vehicles (kind sailboat); no decorative double-sprite */
-    const euroSails = [
-      ['Sailboat Geneva 1', 8647, 4833], ['Sailboat Geneva 2', 8634, 4851], ['Sailboat Geneva 3', 8588, 4854],
-      ['Sailboat Med 1', 9344, 6854], ['Sailboat Med 2', 9144, 6854], ['Sailboat Med 3', 9544, 6854], ['Sailboat Med 4', 8944, 6754],
-      ['Sailboat Thames 1', 6507, 5407], ['Sailboat Thames 2', 6407, 5420],
-      ['Sailboat Harbour', 6330, 4638],
-      ['Sailboat Barcelona', 7360, 6380],
-      ['Sailboat Adriatic', 11923, 5211],
-      ['Sailboat Aegean 1', 11800, 6336], ['Sailboat Aegean 2', 11843, 6485]
-    ];
-    euroSails.forEach(([name, x, y]) => V.push([name, 'sailboat', '#c9a26a', '#f4ead2', x, y]));
-
-    /* modest filler props — lamps, benches, beach kit, gondolas, the way-sign */
-    prop('fountain', sx + 130, sy - 10, 40, 16);
-    prop('lamp', sx - 90, sy - 8, 6, 4); prop('lamp', sx + 90, sy - 8, 6, 4);
-    prop('bench', sx - 70, sy + 12, 26, 6); prop('bench', px - 80, py + 16, 26, 6);
-    prop('fountain', px + 80, py + 16, 40, 16);
-    prop('lamp', lx - 80, ly + 8, 6, 4); prop('bench', lx + 90, ly + 8, 26, 6);
-    prop('fountain', av + 10, avy + 8, 40, 16);
-    prop('lamp', rx - 120, ry + 16, 6, 4); prop('bench', rx + 80, ry + 20, 26, 6);
-    prop('gondola', vx - 10, vy + 70, 0, 0, 0);
-    prop('gondola', vx + 50, vy + 90, 0, 0, 1);
-    prop('gondola', vx + 110, vy + 60, 0, 0, 2);
-    prop('gondola', vx - 50, vy + 100, 0, 0, 0);
-    prop('umbrella', bh - 80, bhy - 10, 4, 3);
-    prop('towel', bh - 50, bhy + 8, 0, 0, 0);
-    prop('umbrella', bh + 20, bhy - 6, 4, 3, 1);
-    prop('towel', bh + 50, bhy + 10, 0, 0, 1);
-    prop('umbrella', bh + 100, bhy - 14, 4, 3);
-    prop('umbrella', bh - 140, bhy + 4, 4, 3, 1);
-    prop('bench', bh - 10, bhy + 16, 26, 6);
-    prop('flowers', dx - 20, dy + 70); prop('flowers', px - 40, py + 20);
-    prop('flowers', bx - 40, by + 16); prop('flowers', prv - 60, prvy + 20);
-    prop('euroWaySign', GATE[0] - 20, GATE[1] - 32, 20, 8);
-    prop('pineTree', Z.pine_forest[0] - 40, Z.pine_forest[1], 16, 10);
-    prop('pineTree', Z.pine_forest[0] + 30, Z.pine_forest[1] + 20, 16, 10);
-    prop('pineTree', Z.pine_forest[0] + 80, Z.pine_forest[1] - 10, 16, 10);
-    prop('pineTree', Z.alps[0] - 80, Z.alps[1] + 80, 16, 10);
-    prop('pineTree', Z.alps[0] + 40, Z.alps[1] + 100, 16, 10);
-    prop('alpineChalet', Z.alps[0] - 18, Z.alps[1] - 8, 28, 10);
-    prop('euroWaySign', Z.alps[0] + 28, Z.alps[1] + 6, 20, 8);
-    prop('sign', Z.alps[0] + 22, Z.alps[1] + 28, 8, 4);
-
-    const extras = [
-      ['tree', 7100, 4500], ['tree', 7800, 5200], ['tree', 8600, 5300],
-      ['tree', 10200, 5200], ['tree', 11400, 4700],
-      ['bush', 6920, 5360], ['bush', 9300, 5780], ['bush', 11800, 5220]
-    ];
-    for (const [n, x, y] of extras) prop(n, x, y);
-
-    /* ---- town streets: unique Main-Street shops (no repeated filler houses) ---- */
-    const shop = (id, file, x, y, iw, ih, look, lines) => {
-      const w = Math.round(iw / S), h = Math.round(ih / S);
-      const sol = [[Math.round(w * 0.16), h - 22, Math.round(w * 0.68), 20]];
-      bld(id, file, x, y, iw, ih, sol);
-      if (look) spot(x, y + 8, 40, 'Look at', look, lines || ['A busy little shop.']);
-    };
-
-    /* paved streets / plazas under the shopfronts (organic, not grids) */
-    dec('plaza', 6560, 5520, 1100, 220);
-    dec('cobble', 6560, 5588, 1100, 48);
-    dec('plaza', 6780, 4700, 740, 180);
-    dec('cobble', 6780, 4788, 740, 40);
-    dec('plaza', 7400, 4140, 560, 240);
-    dec('cobble', 7400, 4228, 540, 40);
-    dec('plaza', 9000, 6000, 940, 200);
-    dec('cobble', 9000, 6088, 940, 44);
-    dec('plaza', 11620, 4900, 720, 180);
-    dec('cobble', 11620, 4988, 700, 40);
-    dec('plaza', 10760, 4580, 840, 200);
-    dec('cobble', 10760, 4668, 840, 44);
-    dec('plaza', 7500, 6060, 720, 180);
-    dec('cobble', 7500, 6168, 700, 40);
-    dec('plaza', 8000, 4180, 860, 180);
-    dec('cobble', 8000, 4256, 860, 40);
-    dec('plaza', 11820, 4340, 500, 260);
-    dec('cobble', 11820, 4428, 400, 36);
-    dec('plaza', 7660, 5660, 420, 160);
-    dec('cobble', 7660, 5748, 400, 36);
-    dec('plaza', 8400, 5040, 400, 140);
-    dec('cobble', 8400, 5108, 360, 32);
-    dec('plaza', 10540, 5540, 500, 160);
-    dec('cobble', 10540, 5628, 500, 36);
-
-    /* Paris — curving street south of the Tower */
-    shop('euro-shop-librairie', 'euro-shop-librairie.webp', 6680, 5570, 600, 443, 'the bookshop', ['Librairie shelves, floor to ceiling. The stairs creak on purpose.']);
-    shop('euro-shop-cafe-paris', 'euro-shop-cafe-paris.webp', 6980, 5595, 456, 500, 'Café Lumière', ['A table on the terrace. Someone is already arguing about the weather.']);
-    shop('euro-shop-boulangerie', 'euro-shop-boulangerie.webp', 7240, 5575, 496, 500, 'the boulangerie', ['Warm bread, a striped awning, and a very serious baker.']);
-    shop('euro-shop-boutique', 'euro-shop-boutique.webp', 7480, 5555, 456, 500, 'the boutique', ['Atelier in the window. The mannequins have better coats than you.']);
-    shop('euro-shop-crepe', 'euro-shop-crepe.webp', 6920, 5730, 479, 387, 'the crêpe stand', ['Butter, sugar, maybe Nutella. The line is the point.']);
-    prop('lamp', 6800, 5600, 6, 4); prop('lamp', 7100, 5610, 6, 4); prop('lamp', 7360, 5590, 6, 4);
-    prop('bench', 6840, 5618, 26, 6); prop('bench', 7140, 5630, 26, 6); prop('flowers', 7040, 5610);
-
-    /* London — street east of Big Ben, phone box on the corner */
-    shop('euro-shop-pub', 'euro-shop-pub.webp', 6960, 4800, 508, 499, 'The Crown', ['A proper pub. The sign swings, the windows glow.']);
-    shop('euro-shop-teashop', 'euro-shop-teashop.webp', 7240, 4785, 600, 460, 'the tea shop', ['Steep & Co. Teapots in the window, scones in the air.']);
-    shop('euro-prop-phonebox', 'euro-prop-phonebox.webp', 6720, 4780, 107, 220, 'the red phone box', ['It still works. Maybe. The paint definitely works.']);
-    shop('euro-prop-phonebox-2', 'euro-prop-phonebox.webp', 6880, 4825, 107, 220, null, null);
-    prop('lamp', 6840, 4810, 6, 4); prop('lamp', 7100, 4810, 6, 4); prop('bench', 7080, 4828, 26, 6);
-
-    /* Dutch — cheese, flowers and bikes east of the mills */
-    shop('euro-shop-cheese', 'euro-shop-cheese.webp', 7480, 4220, 363, 500, 'the cheese shop', ['Kaas. Wheels in the window, a smell you can follow.']);
-    shop('euro-shop-flowers', 'euro-shop-flowers.webp', 7760, 4200, 481, 500, 'the flower market', ['Bloemen. Buckets of tulips, and a bell over the door.']);
-    shop('euro-shop-bikes', 'euro-shop-bikes.webp', 7640, 4360, 596, 500, 'the bike shop', ['Fiets. A workshop that smells like oil and spring.']);
-    prop('lamp', 7580, 4240, 6, 4); prop('bench', 7600, 4256, 26, 6); prop('flowers', 7700, 4230);
-
-    /* Rome — a slightly curved street south of the Colosseum */
-    shop('euro-shop-pizzeria', 'euro-shop-pizzeria.webp', 9140, 6080, 522, 499, 'Pizzeria Roma', ['The oven is older than the waiter, and twice as proud.']);
-    shop('euro-shop-gelateria', 'euro-shop-gelateria.webp', 9420, 6110, 573, 500, 'the gelateria', ['A row of colours. The pistachio is not messing around.']);
-    shop('euro-shop-trattoria', 'euro-shop-trattoria.webp', 9700, 6070, 552, 500, 'Trattoria Nonna', ['Vines on the wall, sauce in the air, a table if you ask nicely.']);
-    prop('lamp', 9260, 6100, 6, 4); prop('lamp', 9560, 6118, 6, 4); prop('bench', 9300, 6120, 26, 6); prop('fountain', 9520, 6128, 40, 16);
-
-    /* Tuscany — enoteca below the villa */
-    shop('euro-shop-winery', 'euro-shop-winery.webp', 10740, 5640, 551, 499, 'the enoteca', ['Barrels, a chalk menu, and a very patient cat.']);
-    prop('lamp', 10880, 5650, 6, 4); prop('bench', 10860, 5664, 26, 6);
-
-    /* Venice — a little street north of the campo, facing the canals */
-    shop('euro-shop-masks', 'euro-shop-masks.webp', 11740, 4980, 422, 500, 'the mask shop', ['Maschere. A gold one stares back at you.']);
-    shop('euro-shop-glass', 'euro-shop-glass.webp', 12040, 5000, 572, 500, 'the glass shop', ['Vetro. Vases like trapped water and light.']);
-    prop('lamp', 11880, 5008, 6, 4); prop('bench', 11900, 5020, 26, 6);
-
-    /* Berlin — bakery, a currywurst stand, and a beer garden */
-    shop('euro-shop-bakery-de', 'euro-shop-bakery-de.webp', 10880, 4680, 524, 500, 'the bakery', ['Bäckerei. Pretzels in the window, rye in the oven.']);
-    shop('euro-shop-currywurst', 'euro-shop-currywurst.webp', 11120, 4720, 480, 370, 'the currywurst stand', ['A yellow kiosk, a paper tray, no need for a speech.']);
-    shop('euro-shop-beergarden', 'euro-shop-beergarden.webp', 11380, 4660, 600, 398, 'the beer garden', ['Biergarten benches, a shade of trees, a very large mug.']);
-    prop('lamp', 11020, 4700, 6, 4); prop('lamp', 11280, 4700, 6, 4); prop('bench', 11040, 4716, 26, 6);
-
-    /* Barcelona — tapas and the fruit market east of the Sagrada */
-    shop('euro-shop-tapas', 'euro-shop-tapas.webp', 7620, 6185, 543, 500, 'the tapas bar', ['Ham in the window, tiles on the wall, a stool if you are lucky.']);
-    shop('euro-shop-mercado', 'euro-shop-mercado.webp', 7900, 6165, 600, 440, 'the fruit market', ['Mercado crates, oranges piled like a still life.']);
-    prop('lamp', 7760, 6190, 6, 4); prop('bench', 7780, 6204, 26, 6);
-
-    /* Alpine Village — chocolate, ski hire, fondue chalet south of the houses */
-    shop('euro-shop-chocolate', 'euro-shop-chocolate.webp', 8120, 4260, 600, 472, 'the chocolate shop', ['Chocolat. Snow on the roof, cocoa in the doorway.']);
-    shop('euro-shop-ski', 'euro-shop-ski.webp', 8400, 4280, 600, 452, 'the ski shop', ['Ski Hire. The window is mostly skis, honestly.']);
-    shop('euro-shop-fondue', 'euro-shop-fondue.webp', 8680, 4250, 600, 399, 'the fondue chalet', ['String lights, melted cheese, and a very happy cowbell.']);
-    prop('lamp', 8260, 4280, 6, 4); prop('lamp', 8540, 4288, 6, 4); prop('bench', 8280, 4296, 26, 6);
-
-    /* Greek cape — taverna and souvenirs on the shore below the temple */
-    shop('euro-shop-taverna', 'euro-shop-taverna.webp', 11940, 4420, 600, 470, 'the taverna', ['White walls, a blue door, and the smell of the sea in the grill.']);
-    shop('euro-shop-souvenir', 'euro-shop-souvenir.webp', 12180, 4560, 494, 500, 'the souvenir shop', ['Plates, postcards, and a little blue-eye charm for luck.']);
-    prop('lamp', 12040, 4440, 6, 4); prop('bench', 12060, 4456, 26, 6);
-
-    /* Provence — a lavender shop by the villa */
-    shop('euro-shop-lavender', 'euro-shop-lavender.webp', 7780, 5760, 600, 463, 'the lavender shop', ['Lavande soap, bundles, and a field that goes on forever.']);
-    prop('flowers', 7920, 5770); prop('bench', 7940, 5780, 26, 6);
-
-    /* Lake Geneva — a lakeside café on the south shore */
-    shop('euro-shop-lakeside', 'euro-shop-lakeside.webp', 8520, 5120, 526, 500, 'Café Lac', ['A pavilion by the water. The swans are regulars.']);
-    prop('lamp', 8660, 5128, 6, 4); prop('bench', 8680, 5140, 26, 6);
-
-    /* lamps, fences, palms, more beach kit and street furniture */
-    const lamps = [
-      [px - 90, py + 20], [px + 90, py + 20], [px + 160, py + 24],
-      [lx - 50, ly + 16], [lx + 70, ly + 16],
-      [rx - 80, ry + 24], [rx + 140, ry + 24],
-      [vx - 120, vy + 20], [vx + 160, vy + 40],
-      [bl - 80, bly + 16], [bl + 80, bly + 16],
-      [bx - 80, by + 16], [sx - 40, sy + 8], [sx + 40, sy + 8],
-      [av - 60, avy + 16], [prv + 40, prvy + 16]
-    ];
-    lamps.forEach(p => prop('lamp', p[0], p[1], 6, 4));
-    [[px + 40, py + 40], [lx - 20, ly + 40], [rx + 40, ry + 50], [bl + 20, bly + 40]].forEach(p => prop('bench', p[0], p[1], 26, 6));
-    [[px + 200, py + 40], [lx - 160, ly + 40], [cw + 80, cwy + 20], [ce + 80, cey + 20], [prv - 40, prvy + 40]].forEach(p => { prop('fence', p[0], p[1]); prop('fence', p[0] + 30, p[1]); });
-    /* palms and umbrellas along the golden beaches */
-    [[bh - 120, bhy + 20], [bh - 40, bhy + 40], [bh + 40, bhy + 16], [bh + 120, bhy + 36],
-     [bh + 200, bhy + 10], [bh - 200, bhy + 8], [lh - 80, lhy + 40], [lh + 70, lhy + 30]].forEach(p => prop('palm', p[0], p[1]));
-    [[bh - 160, bhy + 8], [bh + 70, bhy + 8], [bh + 160, bhy - 6], [bh - 30, bhy + 24]].forEach((p, i) => {
-      prop('umbrella', p[0], p[1], 4, 3, i & 1); prop('towel', p[0] + 16, p[1] + 10, 0, 0, i & 1);
-    });
-    /* extra pines on the alpine slopes */
-    for (const p of [[Z.alps[0] - 140, Z.alps[1] + 140], [Z.alps[0] + 80, Z.alps[1] + 160],
-                     [Z.alps[0] - 40, Z.alps[1] + 200], [Z.pine_forest[0] - 80, Z.pine_forest[1] + 40],
-                     [Z.pine_forest[0] + 120, Z.pine_forest[1] + 30], [bf - 80, bfy + 80], [bf + 100, bfy + 60]]) {
-      prop('pineTree', p[0], p[1], 16, 10);
+    /* ---- every building: painted sprite (webp) or code-drawn sprite (gen:name) ---- */
+    const SPRITES = window.E2EuroSprites;
+    for (const [id, key, fx, fy, w, h, frac, bh] of F.bld) {
+      const img = key.indexOf('gen:') === 0 ? SPRITES.url(key.slice(4)) : key + '?v=2';
+      const solids = frac > 0 ? [[Math.round(w * (1 - frac) / 2), h - bh, Math.round(w * frac), bh]] : [];
+      W.BUILDINGS.push({ id, x: Math.round(fx - w / 2), y: Math.round(fy - h), w, h, img, door: null, solids });
     }
-    prop('fountain', rx + 40, ry + 30, 40, 16);
-    prop('fountain', bl + 20, bly + 16, 40, 16);
-    prop('flowers', lx - 40, ly + 24); prop('flowers', vx + 20, vy + 20);
-    prop('flowers', gk - 40, gky + 20); prop('flowers', av + 40, avy + 20);
+    /* painted landmarks that keep a footprint */
+    for (const b of W.BUILDINGS) {
+      if (b.id === 'euro-station') b.solids = [[20, 70, 190, 30]];
+      if (b.id.indexOf('euro-castle') === 0) b.solids = [[30, 130, 190, 32]];
+      if (b.id === 'euro-colosseum') b.solids = [[30, 120, 180, 40]];
+      if (b.id === 'euro-pantheon') b.solids = [[30, 130, 160, 30]];
+      if (b.id === 'euro-tunnel-1') b.solids = [[20, 80, 180, 28]];
+      if (b.id === 'euro-temple') b.solids = [[20, 100, 180, 28]];
+      if (b.id === 'euro-viaduct-1') b.solids = [[16, 50, 28, 30], [80, 50, 28, 30], [150, 50, 28, 30], [210, 50, 28, 30]];
+      if (b.id === 'euro-gate') b.solids = [[4, 56, 14, 24], [132, 56, 14, 24]];
+      if (b.id === 'e2-tallship') b.solids = [[20, 100, 110, 24]];
+    }
 
-    /* ---- map labels ---- */
-    place('euroville', 'Euroville', sx, sy, 220);
-    place('euro-station', 'Euroville Express Station', sx, sy, 90);
-    place('euro-paris', 'Paris · Eiffel Tower', px, py, 340);
-    place('euro-london', 'London · Big Ben', lx, ly, 460);
-    place('euro-rome', 'Rome · Colosseum', rx, ry, 300);
-    place('euro-venice', 'Venice · Canals', vx, vy, 320);
-    place('euro-alps', 'Swiss Alps', Z.alps[0], Z.alps[1], 220);
-    place('euro-dutch', 'Dutch Tulip Fields', dx, dy, 480);
-    place('euro-barcelona', 'Barcelona · Sagrada Familia', bx, by, 460);
-    place('euro-tuscany', 'Tuscany & Pisa', ps, psy, 140);
-    place('euro-tuscany-town', 'Tuscany', tx, ty, 280);
-    place('euro-berlin', 'Berlin · Brandenburg Gate', bl, bly, 280);
-    place('euro-observatory', 'Northern Lights Observatory', ob, oby, 90);
-    place('euro-geneva', 'Lake Geneva', Z.geneva[0], Z.geneva[1], 340);
-    place('euro-beaches', 'Golden Beaches', bh, bhy, 180);
-    place('euro-lighthouse', 'Island Lighthouse', lh, lhy, 80);
-    place('euro-greek', 'Temple of the Cape', gk, gky, 520);
-    place('euro-provence', 'Provence Vineyards', prv, prvy, 280);
-    place('euro-village', 'Alpine Village', av, avy, 360);
-    place('euro-pine', 'Pine Forest', Z.pine_forest[0], Z.pine_forest[1], 80);
-    place('euro-tunnel', 'Alpine Tunnel', tn, tny, 80);
-    place('euro-blackforest', 'Black Forest Castle', bf, bfy, 90);
-    place('euro-castle-w', 'Countryside Castle', cw, cwy, 80);
-    place('euro-castle-e', 'Eastern Castle', ce, cey, 80);
-    place('euro-pantheon', 'The Pantheon', rx + 180, ry, 80);
+    /* ---- boats, ferry, plane and a few rides ---- */
+    for (const v of F.vehicles) V.push(v);
+    V.push(['Euroville Plane', 'plane', '#2f6fe0', '#ffd23f', Z.station[0] + 50, Z.station[1] + 120]);
+    V.push(['Paris Hatch', 'hatch', '#e0604f', '#f8e4b1', Z.paris[0] + 60, Z.paris[1] + 60]);
+    V.push(['Rome Scooter', 'buggy', '#2f9a7a', '#121c3c', Z.rome[0] - 100, Z.rome[1] + 180]);
+    V.push(['Venice Boat', 'boat', '#d8232a', '#ffffff', Z.venice[0] + 20, Z.venice[1] + 50]);
+
+    /* ---- shop look-at spots ---- */
+    for (const id in F.shops) { const s = F.shops[id]; spot(s[0], s[1] + 8, 40, 'Look at', s[2], [s[3]]); }
+
+    /* ---- map labels (ids are the ones the in-game map already knows) ---- */
+    place('euroville', 'Euroville', Z.rome[0], Z.rome[1], 220);
+    place('euro-station', 'Euroville Express Station', Z.station[0], Z.station[1], 120);
+    place('euro-paris', 'Paris · Eiffel Tower', Z.paris[0], Z.paris[1], 420);
+    place('euro-rome', 'Rome · Colosseum', Z.rome[0], Z.rome[1], 420);
+    place('euro-venice', 'Venice · Canals', Z.venice[0], Z.venice[1], 360);
+    place('euro-alps', 'Swiss Alps', Z.alps[0], Z.alps[1], 260);
+    place('euro-village', 'Alpine Village', Z.alpine_village[0], Z.alpine_village[1], 360);
+    place('euro-dutch', 'Dutch Tulip Fields', Z.tulips[0], Z.tulips[1], 520);
+    place('euro-barcelona', 'Barcelona · Sagrada Familia', Z.barcelona[0], Z.barcelona[1], 420);
+    place('euro-tuscany', 'Pisa · Leaning Tower', Z.pisa[0], Z.pisa[1], 220);
+    place('euro-tuscany-town', 'Italian Town', Z.italy[0], Z.italy[1], 320);
+    place('euro-berlin', 'Town Square', Z.square[0], Z.square[1], 320);
+    place('euro-observatory', 'Northern Lights Observatory', Z.observatory[0], Z.observatory[1], 120);
+    place('euro-geneva', 'The Great Lake', Z.geneva[0], Z.geneva[1], 520);
+    place('euro-beaches', 'Golden Beaches', Z.beaches[0], Z.beaches[1], 320);
+    place('euro-lighthouse', 'Island Lighthouse', Z.lighthouse[0], Z.lighthouse[1], 100);
+    place('euro-greek', 'Greek Ruins', Z.greek[0], Z.greek[1], 360);
+    place('euro-greekvil', 'Greek Village', Z.greekvil[0], Z.greekvil[1], 300);
+    place('euro-provence', 'Lavender Fields', Z.provence[0], Z.provence[1], 360);
+    place('euro-tunnel', 'Alpine Tunnel', Z.tunnel[0], Z.tunnel[1], 100);
+    place('euro-blackforest', 'Pine Forest Castle', Z.castle_e[0], Z.castle_e[1], 120);
+    place('euro-castle-w', 'Stone Castle', Z.castle_w[0], Z.castle_w[1], 120);
+    place('euro-flower', 'Flower Town', Z.flower_town[0], Z.flower_town[1], 400);
+    place('euro-waterfront', 'Lakeside Townhouses', Z.waterfront[0], Z.waterfront[1], 320);
+    place('euro-harbour', 'West Harbour', Z.harbour[0], Z.harbour[1], 260);
     place('ferry-e2', 'E2 Ferry Dock', FERRY_E2.stand[0], FERRY_E2.stand[1], 90);
     place('ferry-euro', 'Euroville Ferry', FERRY_EURO.stand[0], FERRY_EURO.stand[1], 90);
-
     prop('ferrySign', FERRY_E2.sign[0], FERRY_E2.sign[1]);
     prop('ferrySign', FERRY_EURO.sign[0], FERRY_EURO.sign[1]);
-
     if (W.WALKABLE) {
       W.WALKABLE.push({ x: FERRY_E2.walk[0], y: FERRY_E2.walk[1], w: FERRY_E2.walk[2], h: FERRY_E2.walk[3] });
       W.WALKABLE.push({ x: FERRY_EURO.walk[0], y: FERRY_EURO.walk[1], w: FERRY_EURO.walk[2], h: FERRY_EURO.walk[3] });
     }
 
-    /* ---- flavor spots ---- */
-    spot(sx, sy + 8, 56, 'Read', 'the station board', ['Euroville Express. Welcome to the continent.', 'Twenty-five wonders, all on one island.']);
-    spot(px - 56, py + 10, 28, 'Look up at', 'the Eiffel Tower', ['Iron lace all the way up. Paris, obviously.']);
-    spot(lx - 50, ly + 12, 28, 'Look at', 'Big Ben', ['The clock is right twice a day. Maybe more.']);
-    spot(lx + 40, ly + 70, 40, 'Walk', 'Tower Bridge', ['The high walkway looks out over the water.']);
-    spot(rx - 70, ry + 14, 28, 'Walk the', 'Colosseum', ['Arches on arches. Bring water.']);
-    spot(rx + 230, ry + 14, 28, 'Visit', 'the Pantheon', ['A dome, a door, and a circle of light.']);
-    spot(vx + 40, vy + 40, 48, 'Watch', 'the gondolas', ['The canals smell like adventure and a little like lagoon.']);
-    spot(ob - 56, oby + 12, 28, 'Visit', 'the Observatory', ['On clear nights the sky here goes green and violet.']);
-    {
-      const pushFerry = (d, snd, what, lines) => {
-        const mk = (x, y, r) => Sp.push({ x, y, r, label: 'Take the ferry', what, name: 'me', lines, li: 0, room: null, snd });
-        const [px, py, pw, ph] = d.pier;
-        mk(px + pw / 2, py + ph / 2, Math.max(pw, ph) / 2 + 36);
-        mk(px + 20, py + ph / 2, 64);
-        mk(px + pw - 20, py + ph / 2, 64);
-        mk(d.stand[0], d.stand[1], 64);
-        mk(d.sign[0] + 16, d.sign[1] + 13, 52);
-        mk(d.moor[0], d.moor[1], 96);
-      };
-      pushFerry(FERRY_E2, 'ferry_to_euro', 'to Euroville', ['The Euroville ferry is free. All aboard — it is a short crossing.']);
-      pushFerry(FERRY_EURO, 'ferry_to_e2', 'to E2', ['The E2 ferry is free. A short sail back to the island.']);
+    /* ---- flavour spots ---- */
+    const e = Zp;
+    spot(e('station')[0], e('station')[1] + 8, 56, 'Read', 'the station board', ['Euroville Express. Welcome to the continent.']);
+    spot(e('eiffel')[0] - 56, e('eiffel')[1] + 10, 28, 'Look up at', 'the Eiffel Tower', ['Iron lace all the way up. Paris, obviously.']);
+    spot(e('rome')[0] - 200, e('rome')[1] + 14, 28, 'Walk the', 'Colosseum', ['Arches on arches. Bring water.']);
+    spot(e('rome')[0] + 150, e('rome')[1] + 14, 28, 'Visit', 'the Pantheon', ['A dome, a door, and a circle of light.']);
+    spot(e('venice')[0], e('venice')[1] + 40, 48, 'Watch', 'the canals', ['Bridges, palazzi, and a lot of water.']);
+    spot(e('observatory')[0] - 56, e('observatory')[1] + 12, 28, 'Visit', 'the Observatory', ['On clear nights the sky here goes green and violet.']);
+    spot(GATE[0], GATE[1], 36, 'Read', 'the Euroville sign', ['Euroville this way: fly southeast, or take the ferry from the dock on the east cape.', 'The RC Plane at the east airfield can get you there.']);
+    spot(e('barcelona')[0] - 60, e('barcelona')[1] + 12, 28, 'Look at', 'the Sagrada Familia', ['Towers like sandcastles that learned architecture.']);
+    spot(e('pisa')[0] - 48, e('pisa')[1] + 12, 26, 'Look at', 'the Leaning Tower', ['It is really leaning. Nobody is pretending.']);
+    spot(e('square')[0], e('square')[1] + 30, 48, 'Stand under', 'the triumphal gate', ['Walk through the columns. The quadriga is up top.']);
+    spot(e('lighthouse')[0], e('lighthouse')[1] + 8, 36, 'Visit', 'the island lighthouse', ['A little light at the edge of the Mediterranean.']);
+    spot(e('greek')[0], e('greek')[1] + 8, 44, 'Visit', 'the temple', ['White marble and a hill breeze.']);
+    spot(e('castle_e')[0], e('castle_e')[1] + 8, 48, 'Look at', 'the castle', ['Blue roofs over pale stone, just like the stories.']);
+    spot(e('castle_w')[0] - 60, e('castle_w')[1] + 12, 28, 'Look at', 'the stone castle', ['Towers, banners, and a very serious gate.']);
+    spot(e('tulips')[0], e('tulips')[1] + 8, 48, 'Wander', 'the tulip fields', ['Stripes of red, yellow, orange and pink between the canals.']);
+    spot(e('alpine_village')[0], e('alpine_village')[1] + 8, 44, 'Stroll', 'Alpine Village', ['Chalets, flower boxes, and a smell of pine.']);
+    Sp.push({ x: e('alps')[0] + 8, y: e('alps')[1] + 150, r: 48, label: 'Go', what: 'Skiing', name: 'me', lines: ['The lift is running. Downhill, trees, flags: try not to meet the yeti.'], li: 0, room: null, snd: 'ski_open' });
+    spot(e('tunnel')[0], e('tunnel')[1] + 8, 36, 'Look into', 'the Alpine Tunnel', ['The Express disappears into the mountain.']);
+    spot(e('geneva')[0], e('geneva')[1] - 130, 60, 'Watch', 'the Great Lake', ['Sailboats on the water and townhouses along the shore.']);
+    spot(e('beaches')[0], e('beaches')[1], 60, 'Walk', 'the Golden Beaches', ['Palms, umbrellas, and the Mediterranean.']);
+    spot(e('provence')[0], e('provence')[1] + 60, 40, 'Wander', 'the lavender fields', ['Lavender and vines, all the way to the sea.']);
+    spot(e('harbour')[0], e('harbour')[1], 60, 'Look at', 'the tall ship', ['A tall ship in the west harbour. The crew is ashore.']);
+    spot(e('flower_town')[0], e('flower_town')[1] + 30, 60, 'Stroll', 'Flower Town', ['Pink blossom, a blue fountain, and cottages in gardens.']);
+    for (const d of [FERRY_E2, FERRY_EURO]) {
+      const toE = d === FERRY_E2;
+      const snd = toE ? 'ferry_to_euro' : 'ferry_to_e2', what = toE ? 'to Euroville' : 'to E2';
+      const lines = [toE ? 'The Euroville ferry is free. All aboard: it is a short crossing.' : 'The E2 ferry is free. A short sail back to the island.'];
+      const mk = (x, y, r) => Sp.push({ x, y, r, label: 'Take the ferry', what, name: 'me', lines, li: 0, room: null, snd });
+      const [px, py, pw, ph] = d.pier;
+      mk(px + pw / 2, py + ph / 2, Math.max(pw, ph) / 2 + 36); mk(px + 20, py + ph / 2, 64); mk(px + pw - 20, py + ph / 2, 64);
+      mk(d.stand[0], d.stand[1], 64); mk(d.sign[0] + 16, d.sign[1] + 13, 52); mk(d.moor[0], d.moor[1], 96);
     }
-    spot(GATE[0], GATE[1], 36, 'Read', 'the Euroville sign', ['Euroville this way — fly southeast, or take the ferry from the dock on the east cape.', 'The RC Plane at the east airfield can get you there.']);
-    spot(bx - 60, by + 12, 28, 'Look at', 'the Sagrada Familia', ['Towers like sandcastles that learned architecture.']);
-    spot(ps - 48, psy + 12, 26, 'Look at', 'the Leaning Tower', ['It is really leaning. Nobody is pretending.']);
-    spot(bl, bly + 8, 48, 'Stand under', 'the Brandenburg Gate', ['Walk through the columns. The quadriga is up top.']);
-    spot(lh, lhy + 8, 36, 'Visit', 'the island lighthouse', ['A little light at the edge of the Mediterranean.']);
-    spot(gk, gky + 8, 44, 'Visit', 'the temple', ['White marble and a hill breeze.']);
-    spot(bf, bfy + 8, 48, 'Look at', 'the Black Forest castle', ['Blue roofs over pale stone, just like the stories.']);
-    spot(cw - 60, cwy + 12, 28, 'Look at', 'the countryside castle', ['Towers, banners, and a very serious gate.']);
-    spot(ce, cey + 8, 44, 'Look at', 'the eastern castle', ['A twin keep watching the vineyards.']);
-    spot(dx, dy + 8, 48, 'Wander', 'the tulip fields', ['Four mills, a sea of colour.']);
-    spot(av, avy + 8, 44, 'Stroll', 'Alpine Village', ['Chalets, flower boxes, and a smell of pine.']);
-    Sp.push({ x: Z.alps[0] + 8, y: Z.alps[1] + 36, r: 48, label: 'Go', what: 'Skiing', name: 'me', lines: ['The lift is running. Downhill, trees, flags — try not to meet the yeti.'], li: 0, room: null, snd: 'ski_open' });
-
-    spot(tn, tny + 8, 36, 'Look into', 'the Alpine Tunnel', ['The Express disappears into the mountain.']);
-    spot(Z.geneva[0], Z.geneva[1], 48, 'Watch', 'Lake Geneva', ['Sailboats and a jet of water in the middle.']);
-    spot(bh, bhy, 48, 'Walk', 'the Golden Beaches', ['Palms, umbrellas, and the Mediterranean.']);
-    spot(prv, prvy + 8, 40, 'Wander', 'the vineyards', ['Lavender and vines, all the way to the sea.']);
-
     V.push(['Euroville Ferry', 'ferry', '#3f7fbf', '', FERRY_E2.moor[0], FERRY_E2.moor[1]]);
-    V.push(['Euroville Plane', 'plane', '#2f6fe0', '#ffd23f', sx + 50, sy + 50]);
-    V.push(['Paris Hatch', 'hatch', '#e0604f', '#f8e4b1', px + 90, py + 40]);
-    V.push(['Rome Scooter', 'buggy', '#2f9a7a', '#121c3c', rx - 100, ry + 40]);
-    V.push(['Venice Boat', 'boat', '#d8232a', '#ffffff', vx + 30, vy + 80]);
-
 
     /* ---- landmark interiors (enterable monuments) ---- */
     const openDoor = (id, enter, label) => {
@@ -470,7 +153,6 @@ window.E2Euro = (() => {
     };
     openDoor('euro-eiffel', 'eiffel', 'the Eiffel Tower');
     openDoor('euro-colosseum', 'colosseum', 'the Colosseum');
-    openDoor('euro-bigben', 'bigben', 'Big Ben');
     openDoor('euro-sagrada', 'sagradain', 'the Sagrada Familia');
     openDoor('euro-pantheon', 'pantheon', 'the Pantheon');
     openDoor('euro-pisa', 'pisain', 'the Leaning Tower');
@@ -505,14 +187,6 @@ window.E2Euro = (() => {
       rects: [[0, 240, 180, 220], [1100, 240, 180, 220]],
       spots: [
         [640, 480, 60, 'Stand in', 'the arena', 'me', ['Sand underfoot, arches all the way around. The stands are empty, and also full.', 'A lion would have a lot of room in here. Luckily, just you.']]
-      ]
-    });
-    R.bigben = baseRoom('Big Ben Clock Room', 'room-bigben.webp?v=1', {
-      inset: [60, 310, 60],
-      rects: [[0, 340, 300, 250], [360, 200, 150, 280], [1080, 400, 200, 200], [560, 220, 150, 200]],
-      spots: [
-        [900, 420, 50, 'Watch', 'the clock face', 'me', ['The glass glows like a second moon. The hands are very sure of themselves.']],
-        [200, 520, 36, 'Look at', 'the workbench', 'me', ['Wrenches, oil, and a clock that has never been late. Officially.']]
       ]
     });
     R.sagradain = baseRoom('Sagrada Familia', 'room-sagrada.webp?v=1', {
@@ -554,19 +228,13 @@ window.E2Euro = (() => {
     });
 
 
-    /* density fill — towns, farms, coasts, folk, animals (generated) */
-    const F = window.E2EuroFill;
-    if (F) {
-      for (const d of F.decals || []) dec(d[0], d[1], d[2], d[3], d[4], d[5] || undefined);
-      for (const p of F.props || []) prop(p[0], p[1], p[2], p[3] || 0, p[4] || 0, p.length > 5 ? p[5] : undefined);
-      W.TOWNSFOLK = W.TOWNSFOLK || [];
-      W.CRITTERS = W.CRITTERS || [];
-      for (const n of F.folk || []) W.TOWNSFOLK.push(n);
-      for (const c of F.critters || []) W.CRITTERS.push(c);
-    }
 
+    /* people and animals */
+    W.TOWNSFOLK = W.TOWNSFOLK || [];
+    W.CRITTERS = W.CRITTERS || [];
+    for (const n of F.folk) W.TOWNSFOLK.push(n);
+    for (const c of F.critters) W.CRITTERS.push(c);
   }
-
 
   function inEuro(x, y) {
     return x >= X0 && y >= Y0 && x < X0 + TW * T && y < Y0 + TH * T;
@@ -576,7 +244,7 @@ window.E2Euro = (() => {
     const w = String(which || '').toLowerCase();
     const game = window.E2Game;
     if (w === 'ski') {
-      const x = Z.alps[0] + 8, y = Z.alps[1] + 36;
+      const x = Z.alps[0] + 8, y = Z.alps[1] + 150;
       if (game && game.go) game.go(x, y);
       const P = game && game.P;
       if (P) { P.dir = 0; P.car = null; P.ride = null; P.mount = null; P.train = false; }
@@ -590,19 +258,17 @@ window.E2Euro = (() => {
       if (P) { P.dir = w === 'ferry-e2' ? 2 : 1; P.car = null; P.ride = null; P.mount = null; P.train = false; }
       return [x, y];
     }
-    const key = ({ euroville: 'station', paris: 'paris', rome: 'rome', london: 'london',
-      venice: 'venice', alps: 'alpine_village', berlin: 'berlin', barcelona: 'barcelona',
-      pisa: 'pisa', dutch: 'dutch', windmills: 'dutch', station: 'station',
-      geneva: 'geneva', observatory: 'observatory', greek: 'greek',
-      lighthouse: 'lighthouse', eurolight: 'lighthouse', beaches: 'beaches', castle: 'castle_w',
-      sagrada: 'barcelona', blackforest: 'black_forest', village: 'alpine_village',
-      tuscany: 'tuscany', provence: 'provence', bridge: 'london' })[w] || 'station';
+    const key = ({ euroville: 'rome', paris: 'paris', rome: 'rome', london: 'harbour', harbour: 'harbour', venice: 'venice',
+      alps: 'alpine_village', berlin: 'square', square: 'square', barcelona: 'barcelona', pisa: 'pisa', dutch: 'tulips',
+      windmills: 'dutch', station: 'station', geneva: 'waterfront', lake: 'waterfront', observatory: 'observatory',
+      greek: 'greek', lighthouse: 'lighthouse', eurolight: 'lighthouse', beaches: 'beaches', castle: 'castle_w',
+      sagrada: 'barcelona', blackforest: 'castle_e', village: 'alpine_village', tuscany: 'italy', provence: 'provence',
+      bridge: 'waterfront', flower: 'flower_town', eiffel: 'eiffel' })[w] || 'station';
     const p = Z[key] || Z.station;
-    const south = { paris: 28, london: 36, rome: 48, barcelona: 32, pisa: 24,
-      alps: 40, observatory: 28, station: 40, euroville: 40, greek: 36,
-      lighthouse: 28, castle_w: 40, black_forest: 40, tuscany: 32, beaches: 24 }[key] || 32;
+    const south = { paris: 28, rome: 48, barcelona: 32, pisa: 24, alpine_village: 60, observatory: 28, station: 40, greek: 36,
+      lighthouse: 28, castle_w: 40, castle_e: 40, italy: 32, beaches: 24 }[key] || 32;
     let x = p[0], y = p[1] + south;
-    if (key === 'london') x = p[0] - 10;
+    
     if (game && game.freeSpot) {
       const s = game.freeSpot(x, y);
       if (s) { x = s[0]; y = s[1]; }
