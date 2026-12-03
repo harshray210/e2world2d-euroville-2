@@ -1,8 +1,8 @@
 /* E2 World 2D: Euroville 2, the mega map.
-   tools/gen_euro4.py reads the reference picture (ref/euroville-ref.png) and builds the island out of real game parts:
-   tile ground in map.json (water, sand, paths, grass, rock and snow), field decals (tulips, lavender, wheat, snow),
-   trees and a decorative railway; every building and monument sits where the picture has it, redrawn as E2-style
-   pixel art (tools/euro_draw.py) into euro-landmarks-0.webp and euro-houses-0.webp. Each one is a building with a
+   tools/gen_euro5.py reads the reference picture (ref/euroville-ref.png) and builds the island out of real game parts:
+   tile ground in map.json (water, sand, paths, grass, rock and snow), field decals (tulips, lavender, wheat, snow, vineyards,
+   paved squares), pine / round / cypress / olive trees, town props (fountains, lamps, benches, hedges, flower beds) and a decorative railway; every building and monument sits where the picture has it, redrawn as E2-style
+   pixel art (tools/euro_draw.py for the landmarks, tools/euro_draw5.py for the houses and the landmark detail passes) into euro-landmarks-0.webp and euro-houses-0.webp. Each one is a building with a
    solid footprint at its base, so you bump into it and can walk behind it. The generator writes euro-fill.js;
    this file reads it, adds the labels, flavour spots and landmark interiors, and keeps the ferry and the sky effects.
    The E2 island, its train (M.rail / STOPS) and the E2 Marina are not touched by any of this.
@@ -48,7 +48,7 @@ window.E2Euro = (() => {
 
     /* ---- every building and monument: a picture cut out of the atlas (src = [x, y, w, h] on that sheet) ---- */
     for (const [id, sheet, sx, sy, sw, sh, x, y, w, h, solid] of F.bld)
-      W.BUILDINGS.push({ id, x, y, w, h, img: sheet + '?v=1', src: [sx, sy, sw, sh], door: null, solids: [solid] });
+      W.BUILDINGS.push({ id, x, y, w, h, img: sheet + '?v=5', src: [sx, sy, sw, sh], door: null, solids: [solid] });
 
     /* ---- boats, ferry, plane and a few rides ---- */
     for (const v of F.vehicles) V.push(v);
