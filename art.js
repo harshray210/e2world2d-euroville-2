@@ -251,7 +251,24 @@ window.E2Art = (() => {
     if (v) { P(18, 18, 2, 2, '#e8483c'); P(10, 19, 2, 2, '#e8483c'); P(22, 13, 2, 2, '#e8483c'); }
     outline(g, 30, 34); return c;
   }
-  let TREES = null; const trees = () => TREES || (TREES = [pine(0), pine(1), round(0), round(1)]);
+  function cypress(v) { // Euroville 2: slim Italian cypress
+    const [c, g] = mk(16, 44), P = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    P(7, 38, 3, 5, '#5a3a22');
+    const cols = v ? ['#2a6a3a', '#3a8048', '#1c5030'] : ['#24603a', '#347a46', '#184a2c'];
+    for (let y = 2; y < 40; y++) { const t = (y - 2) / 37, w = Math.max(1, Math.round(6 * Math.sin(Math.PI * Math.min(1, t * 1.15 + .05)) * (t < .8 ? 1 : 1 - (t - .8) * 2))); P(8 - w, y, w * 2, 1, cols[0]); P(8 - w, y, Math.max(1, w >> 1), 1, cols[1]); P(8 + w - 1, y, 1, 1, cols[2]); if (y % 5 === 0) P(8 - w + 1, y, w, 1, cols[2]); }
+    outline(g, 16, 44); return c;
+  }
+  function olive(v) { // Euroville 2: grey-green olive tree with a twisted trunk
+    const [c, g] = mk(30, 30), P = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    P(13, 19, 3, 9, '#7a6650'); P(12, 24, 2, 4, '#6a5440'); P(16, 21, 2, 3, '#6a5440'); P(10, 27, 9, 1, '#5a4634');
+    const cols = v ? ['#8aa060', '#a8bc80', '#6a8448'] : ['#7e9a5e', '#9cb47a', '#627c46'];
+    const blob = (cx, cy, r, col) => { g.fillStyle = col; for (let y = -r; y <= r; y++) { const w = Math.round(Math.sqrt(r * r - y * y) * 1.2); g.fillRect(cx - w, cy + y, w * 2, 1); } };
+    blob(15, 13, 9, cols[2]); blob(8, 15, 5, cols[2]); blob(22, 15, 5, cols[2]); blob(15, 11, 8, cols[0]); blob(9, 13, 4, cols[0]); blob(21, 13, 4, cols[0]);
+    for (let i = 0; i < 14; i++) P(5 + (i * 7) % 20, 5 + (i * 5) % 12, 2, 1, cols[1]);
+    if (v) for (const [x, y] of [[10, 14], [19, 10], [22, 15]]) P(x, y, 1, 1, '#3a3a46');
+    outline(g, 30, 30); return c;
+  }
+  let TREES = null; const trees = () => TREES || (TREES = [pine(0), pine(1), round(0), round(1), cypress(0), cypress(1), olive(0), olive(1)]);
 
   /* ---------- cars ---------- */
   const carCache = {}; let vehImg = null, foodImg = null;
