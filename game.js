@@ -219,12 +219,14 @@
     WW = M.w * T; WH = M.h * T; A.setMap(M);
     for (const b of W.BUILDINGS) {
       if (b.solids) for (const [sx, sy, sw, sh] of b.solids) addRect(b.x + sx, b.y + sy, sw, sh); else addRect(b.x, b.y + 6, b.w, b.h - 6); // a building can carry its own solids so transparent parts of its art stay walkable (E2 Radio's antenna, Dave, Nov 20 2026)
-      const spr = b.stage ? A.stage(b.w, b.h) : A.building(b);
+      const spr = b.src ? null : b.stage ? A.stage(b.w, b.h) : A.building(b);
       const bImg = b.img ? img(b.img) : null;
       statics.push({
         y: b.y + b.h,
         draw: () => {
-          if (bImg && ok(bImg)) {
+          if (b.src) { /* a picture cut out of a sprite sheet (Euroville 2): crisp pixels */
+            if (bImg && ok(bImg)) g.drawImage(bImg, b.src[0], b.src[1], b.src[2], b.src[3], b.x - cam.x, b.y - cam.y, b.w, b.h);
+          } else if (bImg && ok(bImg)) {
             g.imageSmoothingEnabled = true;
             g.drawImage(bImg, b.x - cam.x, b.y - cam.y, b.w, b.h);
             g.imageSmoothingEnabled = false;

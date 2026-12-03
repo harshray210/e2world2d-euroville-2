@@ -131,6 +131,9 @@ window.E2Art = (() => {
           P(x, y - 2, 1, 3, '#e0d070'); P(x, y - 3, 1, 1, '#f4e89a');
         }
       }
+    } else if (d.t === 'snow') { // snowy ground (Euroville 2 Alps): white with soft blue speckles
+      P(d.x, d.y, d.w, d.h, '#f2f6fb');
+      for (let y = d.y; y < d.y + d.h; y += 3) for (let x = d.x + ((y * 5) % 7); x < d.x + d.w; x += 7) { const r = hash(x, y); if (r < .35) P(x, y, 2, 1, '#dce6f2'); else if (r > .93) P(x, y, 1, 1, '#ffffff'); }
     } else if (d.t === 'dock') {
 
       P(d.x, d.y, d.w, d.h, '#b98a52');
