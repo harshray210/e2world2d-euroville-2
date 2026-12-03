@@ -1,10 +1,11 @@
 /* E2 World 2D: Euroville 2, the mega map.
-   The island is a painting (euro-ground.webp, drawn by drawGround below). tools/gen_euro2_image.py turns the reference
-   image into that picture, a collision mask in map.json (water, buildings, mountains) and euro-fill.js (landmark spots,
-   boats, ferry, people, animals). This file reads that data, adds the flavour spots, labels and landmark interiors,
-   and keeps the ferry and the sky effects.
+   tools/gen_euro3.py reads the reference picture (ref/euroville-ref.png) and builds the island out of real game parts:
+   tile ground in map.json (water, sand, paths, grass, rock and snow), field decals (tulips, lavender, wheat, snow),
+   trees, and every building and monument cut out of the picture into euro-atlas-*.webp. Each one is a building
+   with a solid footprint at its base, so you bump into it and can walk behind it. The generator writes euro-fill.js;
+   this file reads it, adds the labels, flavour spots and landmark interiors, and keeps the ferry and the sky effects.
    The E2 island, its train (M.rail / STOPS) and the E2 Marina are not touched by any of this.
-   Positions are absolute world pixels. Code-drawn sprites live in euro-sprites.js. */
+   Positions are absolute world pixels. */
 window.E2Euro = (() => {
   const T = 16;
   const TX0 = 360, TY0 = 208, TW = 448, TH = 224;
@@ -12,7 +13,6 @@ window.E2Euro = (() => {
   const F = window.E2EuroFill || { bld: [], decals: [], props: [], vehicles: [], shops: {}, folk: [], critters: [], Z: {}, loop: [], ferry: {}, ferryPath: [] };
   const Z = F.Z;
   const LOOP = F.loop;
-  const groundImg = new Image(); groundImg.src = 'euro-ground.webp?v=1';
 
   const GATE = [4624, 1910];
   const FLIGHT = [GATE, Z.station];
@@ -45,9 +45,9 @@ window.E2Euro = (() => {
     dec('dock', FERRY_E2.pier[0], FERRY_E2.pier[1], FERRY_E2.pier[2], FERRY_E2.pier[3]);   /* E2 ferry dock, east cape */
     for (const p of F.props) prop(p[0], p[1], p[2], p[3], p[4], p.length > 5 ? p[5] : undefined);
 
-    /* ---- landmark doors: invisible hotspots standing in front of the painted monuments ---- */
-    const NOTHING = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    for (const [id, fx, fy, w, h] of F.bld) W.BUILDINGS.push({ id, x: Math.round(fx - w / 2), y: Math.round(fy - h), w, h, img: NOTHING, door: null, solids: [] });
+    /* ---- every building and monument: a picture cut out of the atlas (src = [x, y, w, h] on that sheet) ---- */
+    for (const [id, sheet, sx, sy, sw, sh, x, y, w, h, solid] of F.bld)
+      W.BUILDINGS.push({ id, x, y, w, h, img: sheet + '?v=1', src: [sx, sy, sw, sh], door: null, solids: [solid] });
 
     /* ---- boats, ferry, plane and a few rides ---- */
     for (const v of F.vehicles) V.push(v);
@@ -388,16 +388,7 @@ window.E2Euro = (() => {
   }
 
   /* The painted island. Called by game.js right after the tile layer, before sprites. */
-  function drawGround(g, cam, vw, vh) {
-    const gi = F.ground; if (!gi || !groundImg.complete || !groundImg.naturalWidth) return;
-    const x0 = Math.max(cam.x, gi.x), y0 = Math.max(cam.y, gi.y), x1 = Math.min(cam.x + vw, gi.x + gi.w), y1 = Math.min(cam.y + vh, gi.y + gi.h);
-    if (x1 <= x0 || y1 <= y0) return;
-    const k = groundImg.naturalWidth / gi.w;
-    g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-    g.drawImage(groundImg, (x0 - gi.x) * k, (y0 - gi.y) * k, (x1 - x0) * k, (y1 - y0) * k, x0 - cam.x, y0 - cam.y, x1 - x0, y1 - y0);
-    g.restore();
-  }
-  function drawRail(g, cam, vw, vh) { drawGround(g, cam, vw, vh); }   /* the tracks are part of the painting */
+  function drawRail() {}   /* Euroville has no extra rail layer: the station tracks are part of its picture */
 
   function drawClouds(g, cam, vw, vh, clock) {
     const [ax, ay] = GATE, [bx, by] = Z.station;
