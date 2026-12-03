@@ -253,8 +253,7 @@ window.E2Euro = (() => {
       sagrada: 'barcelona', blackforest: 'castle_e', village: 'alpine_village', tuscany: 'italy', provence: 'provence',
       bridge: 'waterfront', flower: 'flower_town', eiffel: 'eiffel' })[w] || 'station';
     const p = Z[key] || Z.station;
-    const south = { paris: 28, rome: 48, barcelona: 32, pisa: 24, alpine_village: 60, observatory: 28, station: 40, greek: 36,
-      lighthouse: 28, castle_w: 40, castle_e: 40, italy: 32, beaches: 24 }[key] || 32;
+    const south = 0;   // v5: the generator already puts every place on open ground clear of the building pictures
     let x = p[0], y = p[1] + south;
     
     if (game && game.freeSpot) {

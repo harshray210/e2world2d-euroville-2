@@ -500,7 +500,7 @@ for bid, label, rgba, px0, py0, kind, room, pw, ph in sprites:
     BLD.append([bid, fn, ax, ay, aw, ah, round(x), round(y), w, h, solid, room or 0])
 
 def walk_tile(tx, ty): return tiles[ty, tx] in (GRASS, SAND, PATH)
-rects = [(b[6] + b[10][0], b[7] + b[10][1], b[6] + b[10][0] + b[10][2], b[7] + b[10][1] + b[10][3]) for b in BLD]
+rects = [(b[6] - 6, b[7] - 6, b[6] + b[8] + 6, b[7] + b[9] + 6) for b in BLD]   # v5: spawn and meeting spots clear of the whole picture, not just the footprint
 def free(x, y):
     tx, ty = int(x) >> 4, int(y) >> 4
     for r in range(0, 40):
