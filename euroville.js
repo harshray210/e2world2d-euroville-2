@@ -1,7 +1,8 @@
 /* E2 World 2D: Euroville 2, the mega map.
-   Everything on the island is laid out by tools/gen_euro2.py: it rewrites map.json (ground, lakes, canals, paths, trees)
-   and euro-fill.js (every building, field, prop, boat, townsperson and animal as data). This file reads that data,
-   adds the flavour spots, labels and landmark interiors, and keeps the ferry, the decorative express line and the sky effects.
+   The island is a painting (euro-ground.webp, drawn by drawGround below). tools/gen_euro2_image.py turns the reference
+   image into that picture, a collision mask in map.json (water, buildings, mountains) and euro-fill.js (landmark spots,
+   boats, ferry, people, animals). This file reads that data, adds the flavour spots, labels and landmark interiors,
+   and keeps the ferry and the sky effects.
    The E2 island, its train (M.rail / STOPS) and the E2 Marina are not touched by any of this.
    Positions are absolute world pixels. Code-drawn sprites live in euro-sprites.js. */
 window.E2Euro = (() => {
@@ -11,6 +12,7 @@ window.E2Euro = (() => {
   const F = window.E2EuroFill || { bld: [], decals: [], props: [], vehicles: [], shops: {}, folk: [], critters: [], Z: {}, loop: [], ferry: {}, ferryPath: [] };
   const Z = F.Z;
   const LOOP = F.loop;
+  const groundImg = new Image(); groundImg.src = 'euro-ground.webp?v=1';
 
   const GATE = [4624, 1910];
   const FLIGHT = [GATE, Z.station];
@@ -40,27 +42,12 @@ window.E2Euro = (() => {
 
     /* ---- ground: fields, plazas, docks, bridges ---- */
     for (const d of F.decals) dec(d[0], d[1], d[2], d[3], d[4], d[5] ? { k: d[5] } : undefined);
+    dec('dock', FERRY_E2.pier[0], FERRY_E2.pier[1], FERRY_E2.pier[2], FERRY_E2.pier[3]);   /* E2 ferry dock, east cape */
     for (const p of F.props) prop(p[0], p[1], p[2], p[3], p[4], p.length > 5 ? p[5] : undefined);
 
-    /* ---- every building: painted sprite (webp) or code-drawn sprite (gen:name) ---- */
-    const SPRITES = window.E2EuroSprites;
-    for (const [id, key, fx, fy, w, h, frac, bh] of F.bld) {
-      const img = key.indexOf('gen:') === 0 ? SPRITES.url(key.slice(4)) : key + '?v=2';
-      const solids = frac > 0 ? [[Math.round(w * (1 - frac) / 2), h - bh, Math.round(w * frac), bh]] : [];
-      W.BUILDINGS.push({ id, x: Math.round(fx - w / 2), y: Math.round(fy - h), w, h, img, door: null, solids });
-    }
-    /* painted landmarks that keep a footprint */
-    for (const b of W.BUILDINGS) {
-      if (b.id === 'euro-station') b.solids = [[20, 70, 190, 30]];
-      if (b.id.indexOf('euro-castle') === 0) b.solids = [[30, 130, 190, 32]];
-      if (b.id === 'euro-colosseum') b.solids = [[30, 120, 180, 40]];
-      if (b.id === 'euro-pantheon') b.solids = [[30, 130, 160, 30]];
-      if (b.id === 'euro-tunnel-1') b.solids = [[20, 80, 180, 28]];
-      if (b.id === 'euro-temple') b.solids = [[20, 100, 180, 28]];
-      if (b.id === 'euro-viaduct-1') b.solids = [[16, 50, 28, 30], [80, 50, 28, 30], [150, 50, 28, 30], [210, 50, 28, 30]];
-      if (b.id === 'euro-gate') b.solids = [[4, 56, 14, 24], [132, 56, 14, 24]];
-      if (b.id === 'e2-tallship') b.solids = [[20, 100, 110, 24]];
-    }
+    /* ---- landmark doors: invisible hotspots standing in front of the painted monuments ---- */
+    const NOTHING = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    for (const [id, fx, fy, w, h] of F.bld) W.BUILDINGS.push({ id, x: Math.round(fx - w / 2), y: Math.round(fy - h), w, h, img: NOTHING, door: null, solids: [] });
 
     /* ---- boats, ferry, plane and a few rides ---- */
     for (const v of F.vehicles) V.push(v);
@@ -400,22 +387,17 @@ window.E2Euro = (() => {
     if (u >= 1) ferryFinish();
   }
 
-  function drawRail(g, cam, vw, vh) {
-    const pts = LOOP.map(k => Z[k]);
-    if (!pts.length) return;
-    let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
-    for (const p of pts) { if (p[0] < minX) minX = p[0]; if (p[1] < minY) minY = p[1]; if (p[0] > maxX) maxX = p[0]; if (p[1] > maxY) maxY = p[1]; }
-    if (maxX < cam.x - 40 || minX > cam.x + vw + 40 || maxY < cam.y - 40 || minY > cam.y + vh + 40) return;
-    g.save();
-    g.strokeStyle = '#6a5a48'; g.lineWidth = 5; g.lineJoin = 'round'; g.lineCap = 'round';
-    g.beginPath();
-    g.moveTo(pts[0][0] - cam.x, pts[0][1] - cam.y);
-    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0] - cam.x, pts[i][1] - cam.y);
-    g.stroke();
-    g.strokeStyle = '#c8b48a'; g.lineWidth = 2;
-    g.setLineDash([6, 8]); g.stroke(); g.setLineDash([]);
+  /* The painted island. Called by game.js right after the tile layer, before sprites. */
+  function drawGround(g, cam, vw, vh) {
+    const gi = F.ground; if (!gi || !groundImg.complete || !groundImg.naturalWidth) return;
+    const x0 = Math.max(cam.x, gi.x), y0 = Math.max(cam.y, gi.y), x1 = Math.min(cam.x + vw, gi.x + gi.w), y1 = Math.min(cam.y + vh, gi.y + gi.h);
+    if (x1 <= x0 || y1 <= y0) return;
+    const k = groundImg.naturalWidth / gi.w;
+    g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(groundImg, (x0 - gi.x) * k, (y0 - gi.y) * k, (x1 - x0) * k, (y1 - y0) * k, x0 - cam.x, y0 - cam.y, x1 - x0, y1 - y0);
     g.restore();
   }
+  function drawRail(g, cam, vw, vh) { drawGround(g, cam, vw, vh); }   /* the tracks are part of the painting */
 
   function drawClouds(g, cam, vw, vh, clock) {
     const [ax, ay] = GATE, [bx, by] = Z.station;
